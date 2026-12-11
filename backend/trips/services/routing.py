@@ -21,6 +21,8 @@ class RoutingError(Exception):
 
 
 def _get(path: str, **params) -> dict:
+    if not settings.TOMTOM_API_KEY:
+        raise RoutingError("TomTom API key is not configured on the backend")
     try:
         response = requests.get(
             f"{BASE_URL}{path}",
@@ -28,11 +30,16 @@ def _get(path: str, **params) -> dict:
             timeout=20,
         )
         response.raise_for_status()
-        return response.json()
+        data = response.json()
+        if not isinstance(data, dict):
+            raise RoutingError("TomTom returned an unexpected response")
+        return data
     except requests.RequestException as error:
-        # The original message contains the URL with the API key, so drop it
+        # The original message contains the URL with the API key, so drop it.
         status = getattr(error.response, "status_code", "no response")
         raise RoutingError(f"TomTom request failed ({status})") from None
+    except ValueError:
+        raise RoutingError("TomTom returned invalid JSON") from None
 
 
 def _cache_key(*parts) -> str:
@@ -72,7 +79,7 @@ def _parse(route: dict) -> dict:
     scale = distance / miles[-1] if miles[-1] else 1
     return {
         "points": points,
-        "miles": [m * scale for m in miles],  # matches TomTom's total
+        "miles": [m * scale for m in miles],
         "distance_mi": round(distance, 1),
         "duration_min": round(route["summary"]["travelTimeInSeconds"] / 60),
     }
@@ -116,7 +123,6 @@ def get_routes(origin: Point, destination: Point, load_lb: float, depart_at: str
         if _is_new(route, routes):
             routes.append(route)
 
-    # Fallback: force other corridors through a waypoint area
     for lat, lon in _detour_points(origin, destination):
         if len(routes) >= ROUTES_WANTED:
             break
@@ -124,7 +130,7 @@ def get_routes(origin: Point, destination: Point, load_lb: float, depart_at: str
         try:
             found = _request_routes(f"{start}:{via}:{end}", load_lb, depart_at, 0)
         except RoutingError:
-            continue  # no road near this point
+            continue
         for route in found:
             too_long = routes and route["distance_mi"] > 1.5 * routes[0]["distance_mi"]
             if not too_long and _is_new(route, routes):
