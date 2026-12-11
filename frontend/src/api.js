@@ -1,19 +1,23 @@
 const configuredApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
 
 function describeHtmlResponse(status, endpoint, body) {
-  const looksLikeHtml = /<!doctype\\s+html|<html[\\s>]/i.test(body)
-  const preview = body.replace(/\\s+/g, ' ').slice(0, 160)
+  const looksLikeHtml = /<!doctype\s+html|<html[\s>]/i.test(body)
+  const preview = body.replace(/\s+/g, ' ').slice(0, 160)
   if (looksLikeHtml) {
     return new Error(
       `The API endpoint returned an HTML page (HTTP ${status}) instead of JSON. ` +
-      `Check that VITE_API_URL points to your deployed Django backend and that ${endpoint} exists. ` +
-      `Response preview: ${preview}`
+      `Set VITE_API_URL to your deployed Django backend URL (without a trailing slash). ` +
+      `Requested: ${endpoint}. Response preview: ${preview}`
     )
   }
   return new Error(`The API returned a non-JSON response (HTTP ${status}). ${preview}`)
 }
 
 export async function postJson(endpoint, payload) {
+  if (import.meta.env.PROD && !configuredApiUrl) {
+    throw new Error('Production API is not configured. Set VITE_API_URL to your deployed Django backend URL and rebuild the frontend.')
+  }
+
   const url = `${configuredApiUrl}${endpoint}`
   let response
   try {
@@ -23,7 +27,7 @@ export async function postJson(endpoint, payload) {
       body: JSON.stringify(payload),
     })
   } catch {
-    throw new Error('Cannot reach the trip API. Verify the backend URL and that the backend service is running.')
+    throw new Error('Cannot reach the trip API. Verify VITE_API_URL and confirm that the backend service is running.')
   }
 
   const body = await response.text()
