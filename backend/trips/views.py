@@ -1,3 +1,4 @@
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
@@ -12,6 +13,8 @@ from .services.weather import WeatherError
 
 def thin(points, spacing_mi=1.0):
     """Fewer map points means a smaller response and a smoother map."""
+    if len(points) <= 2:
+        return points
     kept = [points[0]]
     for point in points[1:-1]:
         if haversine_mi(kept[-1], point) >= spacing_mi:
@@ -19,8 +22,17 @@ def thin(points, spacing_mi=1.0):
     return kept + [points[-1]]
 
 
+class HealthView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = []
+
+    def get(self, request):
+        return Response({"status": "ok", "service": "atlasroute-api"})
+
+
 class PlanView(APIView):
-    throttle_classes = [AnonRateThrottle]  # protects the free API quotas
+    throttle_classes = [AnonRateThrottle]
 
     def post(self, request):
         serializer = PlanRequestSerializer(data=request.data)
