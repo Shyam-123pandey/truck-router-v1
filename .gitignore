@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 .env
 .env.*
 !.env.example
@@ -7,3 +8,9 @@ db.sqlite3
 node_modules/
 dist/
 .vercel/
+=======
+
+.env
+.venv/
+__pycache__/
+>>>>>>> e67cd3ccba4e049235a9b2dd7e4c93ef3a277e1d
