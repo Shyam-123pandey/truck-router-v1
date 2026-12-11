@@ -37,22 +37,31 @@ def _download(cells: list[Cell]) -> list[dict]:
     except requests.RequestException as error:
         status = getattr(error.response, "status_code", "no response")
         raise WeatherError(f"Weather request failed ({status})") from None
-    return data if isinstance(data, list) else [data]
+    except ValueError:
+        raise WeatherError("Weather provider returned invalid JSON") from None
+
+    locations = data if isinstance(data, list) else [data]
+    if len(locations) != len(cells) or any(not isinstance(item, dict) or "hourly" not in item for item in locations):
+        raise WeatherError("Weather provider returned an incomplete forecast")
+    return locations
 
 
 def _compact(location: dict) -> dict:
-    hourly = location["hourly"]
-    rain = [
-        None if r is None or s is None else r + s
-        for r, s in zip(hourly["rain"], hourly["showers"])
-    ]
-    return {
-        "tz": location["timezone"],
-        "start": hourly["time"][0],
-        "wind": hourly["wind_speed_10m"],
-        "rain": rain,
-        "snow": hourly["snowfall"],
-    }
+    try:
+        hourly = location["hourly"]
+        rain = [
+            None if r is None or s is None else r + s
+            for r, s in zip(hourly["rain"], hourly["showers"])
+        ]
+        return {
+            "tz": location["timezone"],
+            "start": hourly["time"][0],
+            "wind": hourly["wind_speed_10m"],
+            "rain": rain,
+            "snow": hourly["snowfall"],
+        }
+    except (KeyError, IndexError, TypeError):
+        raise WeatherError("Weather provider returned an incomplete forecast") from None
 
 
 def fetch_forecasts(cells: set[Cell]) -> dict[Cell, dict]:
@@ -63,8 +72,9 @@ def fetch_forecasts(cells: set[Cell]) -> dict[Cell, dict]:
     missing = sorted(cells - result.keys())
     for i in range(0, len(missing), BATCH_SIZE):
         batch = missing[i : i + BATCH_SIZE]
-        fresh = {cell: _compact(data) for cell, data in zip(batch, _download(batch))}
-        cache.set_many({keys[c]: f for c, f in fresh.items()}, CACHE_SECONDS)
+        locations = _download(batch)
+        fresh = {cell: _compact(data) for cell, data in zip(batch, locations)}
+        cache.set_many({keys[c]: forecast for c, forecast in fresh.items()}, CACHE_SECONDS)
         result.update(fresh)
     return result
 
@@ -72,12 +82,11 @@ def fetch_forecasts(cells: set[Cell]) -> dict[Cell, dict]:
 def conditions_at(forecast: dict, timestamp: float) -> tuple[float, float, float]:
     """(wind mph, rain in/hr, snow in/hr) at a time. O(1) lookup."""
     hours = (timestamp - forecast["start"]) / 3600
-    now = round(hours)  # wind is the value at that hour
-    past = ceil(hours)  # rain and snow are totals of the preceding hour
+    now = round(hours)
+    past = ceil(hours)
     if hours < 0 or past >= len(forecast["wind"]):
         raise WeatherError("Trip time is outside the forecast range")
     values = forecast["wind"][now], forecast["rain"][past], forecast["snow"][past]
     if None in values:
-        # Never treat missing weather as safe
         raise WeatherError("Forecast is missing data for this trip")
     return values
