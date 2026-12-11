@@ -3,8 +3,9 @@ import TripForm from './components/TripForm'
 import RoutePanel from './components/RoutePanel'
 import MapView from './components/MapView'
 import Badge from './components/Badge'
+import { postJson } from './api'
 
-const API = import.meta.env.VITE_API_URL ?? ''
+const PLAN_ENDPOINT = '/api/plan/'
 
 export default function App() {
   const [plan, setPlan] = useState(null)
@@ -25,13 +26,10 @@ export default function App() {
     setLoading(true)
     setError('')
     try {
-      const res = await fetch(`${API}/api/plan/`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error ?? data.detail ?? Object.entries(data).map(([k, v]) => `${k}: ${v}`).join(' '))
+      const data = await postJson(PLAN_ENDPOINT, form)
+      if (!Array.isArray(data.routes) || data.routes.length === 0) {
+        throw new Error('The API returned an incomplete trip plan. Please try again.')
+      }
       setPlan(data)
       setSelected(data.recommended_id)
       setHour(0)
